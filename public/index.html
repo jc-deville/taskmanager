@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Task Manager</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
+<style>
+  :root { color-scheme: light; --bg:#f4f5f7; --card:#fff; --surface:#fff; --col:#e9ecf0; --tag:#eef1f5; --accent-bg:#e8eefb; --md-bg:#fafbfc; --row-line:#f0f2f5; --ink:#1f2933; --mute:#6b7785; --line:#d9dee4; --accent:#2457c5; --warn:#b4540a; --danger:#b3261e; --toast:#1f2933; }
+  :root[data-theme="dark"] { color-scheme: dark; --bg:#14171c; --card:#1f242b; --surface:#1a1e24; --col:#232830; --tag:#2b313a; --accent-bg:#22314f; --md-bg:#191d23; --row-line:#262b33; --ink:#e4e8ee; --mute:#9aa5b1; --line:#343b45; --accent:#7aa2f7; --warn:#f0a35e; --danger:#f2867e; --toast:#e4e8ee; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme]) { color-scheme: dark; --bg:#14171c; --card:#1f242b; --surface:#1a1e24; --col:#232830; --tag:#2b313a; --accent-bg:#22314f; --md-bg:#191d23; --row-line:#262b33; --ink:#e4e8ee; --mute:#9aa5b1; --line:#343b45; --accent:#7aa2f7; --warn:#f0a35e; --danger:#f2867e; --toast:#e4e8ee; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; gap:12px; align-items:center; padding:10px 16px; background:var(--surface); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:2; }
+  header h1 { font-size:16px; margin:0 12px 0 0; }
+  nav button { border:0; background:none; padding:6px 12px; cursor:pointer; border-radius:6px; font:inherit; color:var(--mute); }
+  nav button.on { background:var(--accent-bg); color:var(--accent); font-weight:600; }
+  select, input, textarea, button { font:inherit; }
+  select, input, textarea { border:1px solid var(--line); border-radius:6px; padding:5px 8px; background:var(--surface); color:var(--ink); }
+  button.btn { border:1px solid var(--line); background:var(--surface); color:var(--ink); border-radius:6px; padding:5px 10px; cursor:pointer; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  :root[data-theme="dark"] button.primary { color:#0e1116; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme]) button.primary { color:#0e1116; } }
+  button:disabled { opacity:.55; cursor:default; }
+  button.danger { color:var(--danger); }
+  .spacer { flex:1; }
+  main { padding:16px; }
+  .board { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(250px,1fr); gap:12px; align-items:start; overflow-x:auto; }
+  .col { background:var(--col); border-radius:8px; padding:8px; min-height:200px; }
+  .col.over { outline:2px dashed var(--accent); }
+  .col h2 { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--mute); margin:2px 4px 8px; display:flex; justify-content:space-between; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:6px; padding:8px 10px; margin-bottom:8px; cursor:grab; }
+  .card:hover { border-color:var(--accent); }
+  .card .t { font-weight:600; }
+  .meta { color:var(--mute); font-size:12px; margin-top:4px; display:flex; gap:8px; flex-wrap:wrap; }
+  .tag { background:var(--tag); border-radius:10px; padding:0 8px; }
+  .preview { color:var(--mute); font-size:12px; margin-top:4px; overflow-wrap:anywhere; }
+  .preview div { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .overdue { color:var(--warn); font-weight:600; }
+  .list .card { cursor:default; display:flex; gap:12px; align-items:center; }
+  .list .card .grow { flex:1; }
+  dialog { background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:10px; padding:0; width:min(760px, 95vw); max-height:90vh; }
+  dialog::backdrop { background:rgba(0,0,0,.35); }
+  .dlg { padding:16px; display:grid; gap:12px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .row label { color:var(--mute); font-size:12px; display:grid; gap:2px; }
+  .row input.wide { width:100%; }
+  textarea { width:100%; min-height:140px; font-family:ui-monospace, Consolas, monospace; font-size:13px; }
+  .md { background:var(--md-bg); border:1px solid var(--line); border-radius:6px; padding:4px 12px; min-height:60px; }
+  .md :first-child { margin-top:8px; } .md :last-child { margin-bottom:8px; }
+  .sub { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .sub.done span { text-decoration:line-through; color:var(--mute); }
+  .files { display:grid; grid-template-columns:260px 1fr; gap:12px; height:calc(100vh - 100px); }
+  .files ul { list-style:none; margin:0; padding:0; background:var(--surface); border:1px solid var(--line); border-radius:8px; overflow:auto; }
+  .files li { padding:6px 10px; cursor:pointer; border-bottom:1px solid var(--row-line); }
+  .files li.on { background:var(--accent-bg); }
+  .files textarea { height:calc(100% - 40px); }
+  .empty { color:var(--mute); padding:20px; text-align:center; }
+  .toast { position:fixed; bottom:16px; right:16px; background:var(--toast); color:var(--bg); padding:8px 14px; border-radius:6px; }
+  #today { padding:12px 16px 0; }
+  #today .head { display:flex; gap:10px; align-items:baseline; margin-bottom:6px; }
+  #today h2 { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--mute); margin:0; }
+  #today .when { color:var(--mute); font-size:12px; }
+  .evs { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:8px; }
+  .ev { background:var(--card); border:1px solid var(--line); border-left:4px solid var(--line); border-radius:6px; padding:6px 10px; }
+  .ev.hl { border-color:var(--accent); border-left-color:var(--accent); background:var(--accent-bg); }
+  .ev .time { color:var(--mute); font-size:12px; }
+  .ev .subj { font-weight:600; overflow-wrap:anywhere; }
+  .ev .subj a { color:inherit; text-decoration:none; } .ev .subj a:hover { text-decoration:underline; }
+  .ev .todos { margin-top:4px; display:flex; gap:4px; flex-wrap:wrap; }
+  .ev .todo { border:1px solid var(--accent); background:var(--card); color:var(--ink); border-radius:10px; padding:0 8px; font-size:12px; cursor:pointer; }
+  .suggest { color:var(--accent); font-size:12px; display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  #scanMsg { color:var(--mute); font-size:12px; max-width:280px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #sugg { padding:8px 16px 0; }
+  #sugg .head { display:flex; gap:10px; align-items:baseline; margin-bottom:6px; }
+  #sugg h2 { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--mute); margin:0; }
+  #sugg .row { display:flex; gap:10px; align-items:center; background:var(--card); border:1px solid var(--line); border-radius:6px; padding:6px 10px; margin-bottom:4px; }
+  #sugg .row .what { flex:1; } #sugg .row .why { color:var(--mute); font-size:12px; }
+  :root { --chatw:360px; }
+  #chat { position:fixed; right:0; top:var(--hdr,52px); bottom:0; width:var(--chatw); display:none; flex-direction:column; background:var(--surface); border-left:1px solid var(--line); z-index:1; }
+  body.chat-open #chat { display:flex; }
+  body.chat-open #today, body.chat-open #sugg, body.chat-open main { margin-right:var(--chatw); }
+  @media (max-width: 900px) { body.chat-open #today, body.chat-open #sugg, body.chat-open main { margin-right:0; } #chat { z-index:3; box-shadow:-6px 0 24px rgba(0,0,0,.25); } }
+  #chat .top { display:flex; align-items:center; padding:8px 12px; border-bottom:1px solid var(--line); font-weight:600; }
+  #chat .log { flex:1; overflow-y:auto; padding:10px 12px; display:flex; flex-direction:column; gap:8px; }
+  #chat .msg { white-space:pre-wrap; padding:6px 10px; border-radius:8px; background:var(--tag); max-width:92%; }
+  #chat .msg.user { align-self:flex-end; background:var(--accent-bg); }
+  #chat .sgs { white-space:normal; display:flex; flex-direction:column; gap:6px; margin-top:8px; }
+  #chat .sg { border:1px solid var(--line); border-radius:6px; padding:6px 8px; background:var(--surface); }
+  #chat .sg .why, #chat .sgs .why { color:var(--mute); font-size:12px; }
+  #chat .sg .acts { display:flex; gap:6px; margin-top:4px; }
+  #chat form { display:flex; gap:6px; padding:8px; border-top:1px solid var(--line); }
+  #chat input { flex:1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Task Manager</h1>
+  <nav>
+    <button data-tab="board" class="on">Board</button>
+    <button data-tab="inbox">Inbox <span id="inboxCount"></span></button>
+    <button data-tab="files">Files</button>
+  </nav>
+  <span class="spacer"></span>
+  <span id="scanMsg"></span>
+  <button class="btn" id="autoScan" title="Scan automatically on weekdays while the server runs"></button>
+  <button class="btn" id="scanNow" title="Scan recent email for action items">Scan now</button>
+  <button class="btn" id="reviewBoard" title="Ask Claude to review the board and suggest changes you can accept">AI review</button>
+  <button class="btn" id="chatBtn" title="Show or hide the chat on the right">Chat</button>
+  <button class="btn" id="themeBtn" title="Switch light / dark"></button>
+  <label title="How many lines of each item's notes to show on board cards">Notes on cards <select id="previewLines"></select></label>
+  <label title="How many of each item's open subtasks to show on board cards">Subtasks on cards <select id="subtaskLines"></select></label>
+  <label>Project <select id="projectFilter"></select></label>
+  <button class="btn" id="manageProjects" title="Add, rename or remove projects">Projects…</button>
+  <button class="btn primary" id="newItem">+ New item</button>
+</header>
+<section id="today"></section>
+<section id="sugg"></section>
+<main id="main"></main>
+
+<aside id="chat"><div class="top">Ask Claude<span class="spacer"></span><button class="btn" id="chatClose" type="button" title="Hide the chat">Hide</button></div><div class="log" id="chatLog"></div><form id="chatForm"><input id="chatText" placeholder="Ask about your items, or ask for a change" autocomplete="off"><button class="btn primary">Send</button></form></aside>
+<dialog id="dlg"><div class="dlg" id="dlgBody"></div></dialog>
+
+<script type="module">
+import { PREVIEW_CHOICES, SUBTASK_CHOICES, projectChoices, notePreview, loadPreviewLines, savePreviewLines, subtaskPreview, cardSubtasks, loadSubtaskLines, saveSubtaskLines, currentTheme, toggleTheme } from "/board.js";
+const $ = (s, el = document) => el.querySelector(s);
+const api = async (path, method = "GET", body) => {
+  const r = await fetch("/api" + path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+};
+const el = (tag, props = {}, ...kids) => {
+  const n = Object.assign(document.createElement(tag), props);
+  kids.flat().forEach((k) => n.append(k));
+  return n;
+};
+const toast = (msg) => { const t = el("div", { className: "toast", textContent: msg }); document.body.append(t); setTimeout(() => t.remove(), 2500); };
+
+// Strip scripts, handlers and unsafe URLs from rendered Markdown (email text may contain raw HTML).
+function safeHtml(html) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  doc.querySelectorAll("script,iframe,object,embed,style,link,meta,form").forEach((n) => n.remove());
+  doc.body.querySelectorAll("*").forEach((n) => {
+    [...n.attributes].forEach((a) => {
+      if (/^on/i.test(a.name) || (/^(href|src|xlink:href)$/i.test(a.name) && /^\s*(javascript|data):/i.test(a.value))) n.removeAttribute(a.name);
+    });
+  });
+  return doc.body.innerHTML;
+}
+const renderMd = async (text) => safeHtml((await api("/markdown", "POST", { text })).html);
+
+let state = { previewLines: loadPreviewLines(localStorage), subtaskLines: loadSubtaskLines(localStorage), tab: "board", items: [], config: { statuses: [], projects: [] }, project: "", file: null, calendar: null };
+
+async function load() {
+  [state.items, state.config] = await Promise.all([api("/items"), api("/config")]);
+  const sel = $("#projectFilter");
+  sel.replaceChildren(el("option", { value: "", textContent: "All projects" }), ...state.config.projects.map((p) => el("option", { value: p, textContent: p, selected: p === state.project })));
+  $("#inboxCount").textContent = state.items.filter((i) => i.status === "Inbox").length || "";
+  try { state.calendar = await api("/calendar"); } catch { /* the board still works without the calendar */ }
+  render();
+  syncIfStale();
+  drawSuggestions();
+}
+
+/* ---- today's calendar ---- */
+const STALE_MS = 30 * 60 * 1000;
+let calTimer, triedSync = false;
+const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const eventWhen = (e) => (e.allDay ? "All day" : `${clock(e.start)} – ${clock(e.end)}`);
+const eventStamp = (iso) => new Date(iso).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+function drawToday() {
+  const box = $("#today"), c = state.calendar;
+  if (state.tab !== "board" || !c) { box.replaceChildren(); return; }
+  const syncing = c.status === "running";
+  const note = syncing ? "Reading your calendar…" : c.status === "error" ? "Calendar sync failed: " + (c.message || "unknown error") : c.syncedAt ? "Synced " + clock(c.syncedAt) : "Not synced yet";
+  const head = el("div", { className: "head" },
+    el("h2", { textContent: "Today · " + new Date().toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" }) }),
+    el("span", { className: "when", textContent: note, title: c.message || "" }),
+    el("button", { className: "btn", textContent: syncing ? "Syncing…" : "Sync calendar", disabled: syncing, onclick: startCalendarSync }));
+  const evs = c.today.length
+    ? el("div", { className: "evs" }, c.today.map((e) => el("div", { className: "ev" + (e.highlighted ? " hl" : "") },
+        el("div", { className: "time", textContent: eventWhen(e) + (e.location ? " · " + e.location : "") }),
+        el("div", { className: "subj" }, el("a", { href: e.webLink, target: "_blank", rel: "noopener", textContent: e.subject, title: "Open in Outlook" })),
+        e.items.length ? el("div", { className: "todos" }, e.items.map((i) => el("button", { className: "todo", textContent: i.title, title: i.status, onclick: () => openItem(i.id) }))) : "")))
+    : el("div", { className: "meta", textContent: c.syncedAt ? "Nothing on your calendar today." : "Sync your calendar to see today's meetings." });
+  box.replaceChildren(head, evs);
+}
+async function startCalendarSync() {
+  try { await api("/calendar/sync", "POST"); } catch (e) { toast(e.message); return; }
+  clearTimeout(calTimer); pollCalendar();
+}
+async function pollCalendar() {
+  try { state.calendar = await api("/calendar"); } catch { return; }
+  drawToday();
+  if (state.calendar.status === "running") calTimer = setTimeout(pollCalendar, 2000); else load();
+}
+function syncIfStale() {
+  const c = state.calendar;
+  if (triedSync || !c || c.status === "running") return;
+  triedSync = true;
+  if (!c.syncedAt || Date.now() - Date.parse(c.syncedAt) > STALE_MS) startCalendarSync();
+}
+
+function visible() { return state.items.filter((i) => !state.project || i.project === state.project); }
+
+function card(item, inbox) {
+  const done = item.subtasks.filter((s) => s.done).length;
+  const overdue = item.due && item.status !== "Done" && item.due < new Date().toISOString().slice(0, 10);
+  const c = el("div", { className: "card", draggable: !inbox },
+    el("div", { className: "grow" },
+      el("div", { className: "t", textContent: item.title }),
+      el("div", { className: "meta" },
+        el("span", { className: "tag", textContent: item.project }),
+        item.due ? el("span", { className: overdue ? "overdue" : "", textContent: "Due " + item.due }) : "",
+        item.subtasks.length ? el("span", { textContent: `${done}/${item.subtasks.length} subtasks` }) : "",
+        item.links.length ? el("span", { textContent: `${item.links.length} link${item.links.length > 1 ? "s" : ""}` }) : ""),
+      inbox && item.suggestedEvent ? el("div", { className: "suggest" },
+        el("span", { textContent: `Link to meeting "${item.suggestedEvent.label}" (${eventStamp(item.suggestedEvent.start)})?` }),
+        el("button", { className: "btn", textContent: "Link", onclick: async (e) => { e.stopPropagation(); await api(`/items/${item.id}/calendar/confirm`, "POST"); load(); } }),
+        el("button", { className: "btn", textContent: "No", onclick: async (e) => { e.stopPropagation(); await api(`/items/${item.id}/calendar/dismiss`, "POST"); load(); } })) : "",
+      !inbox && state.subtaskLines && cardSubtasks(item, state.subtaskLines).length ? el("div", { className: "preview subs" }, cardSubtasks(item, state.subtaskLines).map((t) => el("div", { textContent: t, title: t }))) : "",
+      !inbox && state.previewLines ? el("div", { className: "preview" }, notePreview(item.body, state.previewLines, !state.subtaskLines).map((t) => el("div", { textContent: t, title: t }))) : ""));
+  if (inbox) {
+    c.append(
+      el("button", { className: "btn primary", textContent: "Accept", onclick: async (e) => { e.stopPropagation(); await api(`/items/${item.id}/accept`, "POST"); load(); } }),
+      el("button", { className: "btn", textContent: "Add to item…", title: "Add this to an item you already track", onclick: (e) => { e.stopPropagation(); addToItem(item); } }),
+      el("button", { className: "btn danger", textContent: "Reject", onclick: async (e) => { e.stopPropagation(); await api(`/items/${item.id}/reject`, "POST"); load(); } }));
+  }
+  c.ondragstart = (e) => e.dataTransfer.setData("text/plain", item.id);
+  c.onclick = () => openItem(item.id);
+  return c;
+}
+
+function render() {
+  const main = $("#main");
+  drawToday();
+  document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("on", b.dataset.tab === state.tab));
+  if (state.tab === "board") {
+    const cols = state.config.statuses.filter((s) => s !== "Inbox");
+    main.replaceChildren(el("div", { className: "board" }, cols.map((status) => {
+      const items = visible().filter((i) => i.status === status);
+      const col = el("div", { className: "col" }, el("h2", {}, el("span", { textContent: status }), el("span", { textContent: items.length })), items.map((i) => card(i, false)));
+      col.ondragover = (e) => { e.preventDefault(); col.classList.add("over"); };
+      col.ondragleave = () => col.classList.remove("over");
+      col.ondrop = async (e) => { e.preventDefault(); col.classList.remove("over"); await api(`/items/${e.dataTransfer.getData("text/plain")}`, "PUT", { status }); load(); };
+      return col;
+    })));
+  } else if (state.tab === "inbox") {
+    const items = visible().filter((i) => i.status === "Inbox");
+    main.replaceChildren(el("div", { className: "list" }, items.length ? items.map((i) => card(i, true)) : el("div", { className: "empty", textContent: "Inbox is empty. Items proposed from email appear here for you to accept or reject." })));
+  } else {
+    renderFiles();
+  }
+}
+
+async function renderFiles() {
+  const main = $("#main");
+  const files = await api("/files");
+  const list = el("ul", {}, files.map((f) => el("li", { textContent: f, className: f === state.file ? "on" : "", onclick: () => { state.file = f; renderFiles(); } })));
+  const pane = el("div");
+  if (state.file) {
+    const { content } = await api("/file?path=" + encodeURIComponent(state.file));
+    const ta = el("textarea", { value: content });
+    pane.append(el("div", { className: "row" }, el("strong", { textContent: state.file }), el("span", { className: "spacer" }),
+      el("button", { className: "btn primary", textContent: "Save", onclick: async () => { await api("/file?path=" + encodeURIComponent(state.file), "PUT", { content: ta.value }); toast("Saved"); } })), ta);
+  } else pane.append(el("div", { className: "empty", textContent: "Pick a file to edit." }));
+  const newBtn = el("button", { className: "btn", textContent: "+ New note", onclick: async () => {
+    const name = prompt("File name (e.g. reminders.md)"); if (!name) return;
+    await api("/file?path=" + encodeURIComponent(name.endsWith(".md") || name.endsWith(".txt") ? name : name + ".md"), "PUT", { content: "# " + name + "\n" });
+    state.file = name.endsWith(".md") || name.endsWith(".txt") ? name : name + ".md"; renderFiles();
+  } });
+  main.replaceChildren(el("div", { className: "files" }, el("div", {}, newBtn, el("div", { style: "height:8px" }), list), pane));
+}
+
+async function openItem(id) {
+  const item = id ? await api("/items/" + id) : { title: "", project: state.project || state.config.projects[0], status: "To do", due: "", links: [], body: "", subtasks: [] };
+  const body = $("#dlgBody");
+  const title = el("input", { className: "wide", value: item.title, placeholder: "Title" });
+  const project = el("select", {}, projectChoices(state.config.projects).map((p) => el("option", { value: p, textContent: p, selected: p === item.project })));
+  const status = el("select", {}, state.config.statuses.map((s) => el("option", { value: s, textContent: s, selected: s === item.status })));
+  const due = el("input", { type: "date", value: item.due });
+  const notes = el("textarea", { value: item.body, placeholder: "Notes in Markdown (use '- [ ] task' lines for subtasks)" });
+  const preview = el("div", { className: "md" });
+  const refresh = async () => { preview.innerHTML = await renderMd(notes.value); };
+  let t; notes.oninput = () => { clearTimeout(t); t = setTimeout(refresh, 250); };
+  refresh();
+
+  const subs = el("div");
+  const drawSubs = (list) => subs.replaceChildren(...list.map((s) => el("label", { className: "sub" + (s.done ? " done" : "") },
+    el("input", { type: "checkbox", checked: s.done, onchange: async () => { await save(true); const u = await api(`/items/${item.id}/subtasks/${s.index}`, "POST"); notes.value = u.body; drawSubs(u.subtasks); refresh(); load(); } }),
+    el("span", { textContent: s.text }), s.notes ? el("div", { className: "meta", style: "white-space:pre-wrap;flex-basis:100%;margin:0 0 0 24px", textContent: s.notes }) : "")));
+  if (id) drawSubs(item.subtasks);
+  const subInput = el("input", { placeholder: "Add subtask", className: "wide" });
+  subInput.onkeydown = async (e) => { if (e.key === "Enter" && subInput.value.trim() && id) { await save(true); const u = await api(`/items/${id}/subtasks`, "POST", { text: subInput.value }); subInput.value = ""; notes.value = u.body; drawSubs(u.subtasks); refresh(); load(); } };
+
+  let links = [...item.links];
+  const linksBox = el("div");
+  const drawLinks = () => linksBox.replaceChildren(...links.map((l, i) => el("div", { className: "row" },
+    el("span", { className: "tag", textContent: l.kind }),
+    l.kind === "url" || /^https?:/.test(l.ref) ? el("a", { href: l.ref, target: "_blank", rel: "noopener", textContent: l.label || l.ref }) : el("span", { textContent: l.label || l.ref, title: l.ref }),
+    l.kind === "file" ? el("button", { className: "btn", textContent: "Copy path", onclick: () => { navigator.clipboard.writeText(l.ref); toast("Path copied"); } }) : "",
+    l.kind === "calendar" && l.start ? el("span", { className: "meta", textContent: eventStamp(l.start) }) : "",
+    el("button", { className: "btn", textContent: "Remove", onclick: l.kind === "calendar" && l.eventId ? () => unlinkEvent(l.eventId) : () => { links.splice(i, 1); drawLinks(); } }))));
+  drawLinks();
+  async function unlinkEvent(eventId) {
+    await save(true);
+    const u = await api(`/items/${id}/calendar?eventId=${encodeURIComponent(eventId)}`, "DELETE");
+    links = u.links; drawLinks(); load();
+  }
+  const horizon = Date.now() - 2 * 24 * 3600 * 1000;
+  const choices = (state.calendar?.events ?? []).filter((e) => Date.parse(e.end) > horizon);
+  const eventSel = el("select", {}, el("option", { value: "", textContent: choices.length ? "Pick a calendar event…" : "No synced events" }),
+    choices.map((e) => el("option", { value: e.id, textContent: `${eventStamp(e.start)} · ${e.subject}` })));
+  const linkEvent = el("button", { className: "btn", textContent: "Link event", onclick: async () => {
+    if (!eventSel.value) return;
+    try { await save(true); const u = await api(`/items/${id}/calendar`, "POST", { eventId: eventSel.value }); links = u.links; drawLinks(); eventSel.value = ""; load(); } catch (e) { toast(e.message); }
+  } });
+  const lk = el("select", {}, ["file", "url", "email", "teams"].map((k) => el("option", { value: k, textContent: k })));
+  const lref = el("input", { placeholder: "Path or URL (e.g. C:\\...\\OneDrive...\\plan.xlsx)", className: "wide" });
+  const llabel = el("input", { placeholder: "Label (optional)" });
+
+  async function save(keepOpen) {
+    const data = { title: title.value.trim() || "Untitled", project: project.value, status: status.value, due: due.value, body: notes.value, links };
+    if (id) await api("/items/" + id, "PUT", data); else { const c = await api("/items", "POST", data); id = c.id; item.id = c.id; }
+    if (!keepOpen) { $("#dlg").close(); load(); }
+  }
+
+  body.replaceChildren(
+    title,
+    el("div", { className: "row" },
+      el("label", {}, "Project", project), el("label", {}, "Status", status), el("label", {}, "Due", due)),
+    el("strong", { textContent: "Notes" }), notes, preview,
+    el("strong", { textContent: "Subtasks" }), id ? subs : el("div", { className: "meta", textContent: "Save the item first, then add subtasks." }), id ? subInput : "",
+    el("strong", { textContent: "Links to emails, files and calendar events" }), linksBox,
+    el("div", { className: "row" }, eventSel, linkEvent),
+    el("div", { className: "row" }, lk, lref, llabel, el("button", { className: "btn", textContent: "Add link", onclick: () => { if (!lref.value.trim()) return; links.push({ kind: lk.value, ref: lref.value.trim(), label: llabel.value.trim() }); lref.value = llabel.value = ""; drawLinks(); } })),
+    el("div", { className: "row" },
+      id ? el("button", { className: "btn danger", textContent: "Delete", onclick: async () => { if (confirm("Delete this item?")) { await api("/items/" + id, "DELETE"); $("#dlg").close(); load(); } } }) : "",
+      el("span", { className: "spacer" }),
+      el("button", { className: "btn", textContent: "Cancel", onclick: () => { $("#dlg").close(); load(); } }),
+      el("button", { className: "btn primary", textContent: "Save", onclick: () => save(false) })));
+  $("#dlg").showModal();
+}
+
+/* ---- add an Inbox item to an existing item ---- */
+function addToItem(inbox) {
+  const targets = state.items.filter((i) => i.status !== "Inbox" && i.status !== "Done");
+  const q = el("input", { className: "wide", placeholder: "Search items by title or project" });
+  const how = el("select", {}, el("option", { value: "subtask", textContent: "As a subtask" }), el("option", { value: "note", textContent: "As additional info in its notes" }));
+  let picked = null;
+  const list = el("div");
+  const draw = () => {
+    const f = q.value.trim().toLowerCase();
+    const rows = targets.filter((t) => !f || (t.title + " " + t.project).toLowerCase().includes(f)).slice(0, 50);
+    list.replaceChildren(...(rows.length ? rows.map((t) => el("label", { className: "sub" },
+      el("input", { type: "radio", name: "target", checked: picked === t.id, onchange: () => { picked = t.id; go.disabled = false; } }),
+      el("span", { textContent: t.title }), el("span", { className: "tag", textContent: t.project }))) : [el("div", { className: "empty", textContent: "No matching items." })]));
+  };
+  const go = el("button", { className: "btn primary", textContent: "Add", disabled: true, onclick: async () => {
+    try { await api(`/items/${inbox.id}/merge`, "POST", { into: picked, as: how.value }); $("#dlg").close(); toast("Added"); load(); } catch (e) { toast(e.message); }
+  } });
+  q.oninput = draw; draw();
+  $("#dlgBody").replaceChildren(
+    el("strong", { textContent: `Add "${inbox.title}" to an item` }), q, list,
+    el("div", { className: "row" }, el("label", {}, "Add it", how), el("span", { className: "spacer" }), el("button", { className: "btn", textContent: "Cancel", onclick: () => $("#dlg").close() }), go));
+  $("#dlg").showModal();
+}
+
+/* ---- notes on cards ---- */
+const previewSel = $("#previewLines");
+previewSel.replaceChildren(...PREVIEW_CHOICES.map((n) => el("option", { value: n, textContent: n ? `${n} line${n > 1 ? "s" : ""}` : "Off", selected: n === state.previewLines })));
+previewSel.onchange = () => { state.previewLines = Number(previewSel.value); savePreviewLines(localStorage, state.previewLines); render(); };
+const subtaskSel = $("#subtaskLines");
+subtaskSel.replaceChildren(...SUBTASK_CHOICES.map((n) => el("option", { value: n, textContent: n ? `${n} subtask${n > 1 ? "s" : ""}` : "Off", selected: n === state.subtaskLines })));
+subtaskSel.onchange = () => { state.subtaskLines = Number(subtaskSel.value); saveSubtaskLines(localStorage, state.subtaskLines); render(); };
+
+/* ---- theme ---- */
+const systemDark = () => matchMedia("(prefers-color-scheme: dark)").matches;
+const darkNow = () => currentTheme(localStorage, systemDark()) === "dark";
+const drawTheme = () => { $("#themeBtn").textContent = darkNow() ? "☀ Light" : "🌙 Dark"; };
+$("#themeBtn").onclick = () => {
+  document.documentElement.dataset.theme = toggleTheme(localStorage, systemDark());
+  drawTheme();
+};
+drawTheme();
+
+/* ---- scan now ---- */
+let scanTimer;
+function drawScan(s) {
+  const btn = $("#scanNow"), msg = $("#scanMsg");
+  btn.disabled = s.status === "running";
+  btn.textContent = s.status === "running" ? "Scanning…" : "Scan now";
+  if (s.status === "running") msg.textContent = "Reading your email…";
+  else if (s.status === "idle" && s.lastScanAt) msg.textContent = "Last scan " + new Date(s.lastScanAt).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+  else if (s.status === "done") msg.textContent = s.added ? `Scan done: ${s.added} new item${s.added > 1 ? "s" : ""} in Inbox` : "Scan done: nothing new";
+  else if (s.status === "error") msg.textContent = "Scan failed: " + (s.message || "unknown error");
+  msg.title = s.message || "";
+}
+async function pollScan() {
+  const s = await api("/scan");
+  drawScan(s);
+  if (s.status === "running") scanTimer = setTimeout(pollScan, 2000);
+  else if (scanTimer) { scanTimer = null; load(); }
+}
+$("#scanNow").onclick = async () => {
+  try { await fetch("/api/scan", { method: "POST" }); } catch (e) { toast(e.message); }
+  clearTimeout(scanTimer); pollScan();
+};
+let seenFinish = "";
+api("/scan").then((s) => { seenFinish = s.finishedAt; drawScan(s); if (s.status === "running") scanTimer = setTimeout(pollScan, 2000); });
+// Pick up scans the server started on its own (auto-scan) without a page reload.
+setInterval(async () => {
+  try {
+    const s = await api("/scan");
+    drawScan(s);
+    if (s.status === "running" && !scanTimer) scanTimer = setTimeout(pollScan, 2000);
+    if (s.finishedAt && s.finishedAt !== seenFinish) { seenFinish = s.finishedAt; load(); }
+  } catch {}
+}, 30000);
+
+/* ---- manage projects ---- */
+async function manageProjects() {
+  const body = $("#dlgBody");
+  const send = async (method, path, data) => {
+    try { return await api(path, method, data); } catch (e) { toast(e.message); return null; }
+  };
+  const draw = async (list) => {
+    list = list || await api("/projects");
+    const rows = list.map((p) => {
+      const input = el("input", { value: p.name, disabled: p.name === "Unassigned" });
+      const save = async () => {
+        const to = input.value.trim();
+        if (!to || to === p.name) { input.value = p.name; return; }
+        const r = await send("PUT", "/projects", { from: p.name, to });
+        if (state.project === p.name) state.project = to;
+        draw(r); load();
+      };
+      input.onchange = save;
+      input.onkeydown = (e) => { if (e.key === "Enter") save(); };
+      return el("div", { className: "row" },
+        input,
+        el("span", { className: "meta", textContent: p.count + (p.count === 1 ? " item" : " items") }),
+        p.name === "Unassigned" ? el("span", { className: "meta", textContent: "default, cannot be removed" }) :
+          el("button", { className: "btn danger", textContent: "Remove", onclick: async () => {
+            const msg = p.count ? `Remove "${p.name}"? Its ${p.count} item(s) move to Unassigned.` : `Remove "${p.name}"?`;
+            if (!confirm(msg)) return;
+            const r = await send("DELETE", "/projects?name=" + encodeURIComponent(p.name));
+            if (state.project === p.name) state.project = "";
+            draw(r); load();
+          } }));
+    });
+    const add = el("input", { placeholder: "New project name" });
+    const doAdd = async () => { if (!add.value.trim()) return; const r = await send("POST", "/projects", { name: add.value }); draw(r); load(); };
+    add.onkeydown = (e) => { if (e.key === "Enter") doAdd(); };
+    body.replaceChildren(
+      el("strong", { textContent: "Projects" }),
+      el("div", { className: "meta", textContent: "Edit a name and press Enter to rename. Items follow the new name." }),
+      ...rows,
+      el("div", { className: "row" }, add, el("button", { className: "btn primary", textContent: "Add", onclick: doAdd })),
+      el("div", { className: "row" }, el("span", { className: "spacer" }), el("button", { className: "btn", textContent: "Close", onclick: () => $("#dlg").close() })));
+  };
+  await draw();
+  $("#dlg").showModal();
+}
+$("#manageProjects").onclick = manageProjects;
+
+/* ---- auto scan ---- */
+async function drawAuto() {
+  const c = await api("/config");
+  const a = c.autoScan || {};
+  $("#autoScan").textContent = a.enabled ? "Auto-scan: on" : "Auto-scan: off";
+  $("#autoScan").title = `Scans every ${a.everyMinutes} min, ${a.startHour}:00 to ${a.endHour}:00 on weekdays, while the server runs. Edit notes/config.json to change.`;
+  return c;
+}
+$("#autoScan").onclick = async () => {
+  const c = await api("/config");
+  c.autoScan = { ...c.autoScan, enabled: !(c.autoScan && c.autoScan.enabled) };
+  await api("/config", "PUT", c);
+  drawAuto();
+};
+drawAuto();
+
+/* ---- AI suggestions and chat ---- */
+const KIND = { merge: "Merge into", project: "Project", due: "Due date", status: "Status", assignee: "Assignee", subtask: "New subtask", create: "New item" };
+const sgTitle = (id) => (state.items.find((i) => i.id === id) || {}).title || id;
+const sgText = (s) => s.kind === "create" ? `New item: ${s.value}` : s.kind === "merge" ? `${sgTitle(s.itemId)}: merge into “${sgTitle(s.value)}”` : `${sgTitle(s.itemId)}: ${KIND[s.kind]} → ${s.value}`;
+const acceptOne = async (id) => { try { await api(`/suggestions/${id}/accept`, "POST"); await load(); return true; } catch (e) { toast(e.message); return false; } };
+const dismissOne = async (id) => { try { await api(`/suggestions/${id}`, "DELETE"); return true; } catch (e) { toast(e.message); return false; } };
+/** Accept every pending suggestion after one confirmation; a merge removes an item, so the prompt says how many there are. */
+async function acceptEverything() {
+  let list = [];
+  try { list = (await api("/suggestions")).suggestions; } catch (e) { toast(e.message); return null; }
+  if (!list.length) { toast("Nothing to accept"); return null; }
+  const merges = list.filter((s) => s.kind === "merge").length;
+  if (!confirm(`Accept all ${list.length} suggestion${list.length > 1 ? "s" : ""}?` + (merges ? `\n\n${merges} of them merge${merges > 1 ? "" : "s"} an item into another and remove it.` : ""))) return null;
+  try {
+    const r = await api("/suggestions/accept-all", "POST");
+    toast(`Accepted ${r.accepted}` + (r.skipped ? `, ${r.skipped} no longer applied` : ""));
+    await load();
+    return r;
+  } catch (e) { toast(e.message); return null; }
+}
+async function drawSuggestions() {
+  const box = $("#sugg");
+  let list = [];
+  try { list = (await api("/suggestions")).suggestions; } catch { /* the board works without suggestions */ }
+  if (!list.length) { box.replaceChildren(); return; }
+  box.replaceChildren(
+    el("div", { className: "head" }, el("h2", { textContent: `AI suggestions (${list.length})` }), el("span", { className: "when meta", textContent: "Nothing changes until you accept." }),
+      el("button", { className: "btn primary", textContent: "Accept all", title: "Apply every suggestion below", onclick: async () => { await acceptEverything(); drawSuggestions(); } })),
+    ...list.map((s) => el("div", { className: "row" },
+      el("div", { className: "what" }, el("div", { textContent: sgText(s) }), el("div", { className: "why", textContent: s.reason })),
+      el("button", { className: "btn primary", textContent: "Accept", onclick: async () => { await acceptOne(s.id); drawSuggestions(); } }),
+      el("button", { className: "btn", textContent: "Dismiss", onclick: async () => { await dismissOne(s.id); drawSuggestions(); } }))));
+}
+$("#reviewBoard").onclick = async () => {
+  const b = $("#reviewBoard");
+  b.disabled = true; b.textContent = "Reviewing…";
+  try { const r = await api("/review", "POST"); toast(r.suggestions.length ? `${r.suggestions.length} suggestion${r.suggestions.length > 1 ? "s" : ""}` : "Nothing to suggest"); }
+  catch (e) { toast(e.message); }
+  b.disabled = false; b.textContent = "AI review";
+  drawSuggestions();
+};
+const CHAT_KEY = "chatHistory", CHAT_OPEN = "chatOpen";
+let history = [];
+try { history = JSON.parse(localStorage.getItem(CHAT_KEY) || "[]").filter((t) => t && (t.role === "user" || t.role === "assistant") && typeof t.content === "string").slice(-40); } catch { history = []; }
+const saveHistory = () => { try { history = history.slice(-40); localStorage.setItem(CHAT_KEY, JSON.stringify(history)); } catch {} };
+const addMsg = (role, text) => { const m = el("div", { className: "msg " + role, textContent: text }); $("#chatLog").append(m); m.scrollIntoView(); return m; };
+history.forEach((t) => addMsg(t.role, t.content));
+// The chat is docked on the right of every page. It starts open; the Chat button and Close fold it away and the choice is kept.
+const setChat = (open) => { document.body.classList.toggle("chat-open", open); try { localStorage.setItem(CHAT_OPEN, open ? "1" : "0"); } catch {} if (open) $("#chatLog").lastElementChild?.scrollIntoView(); };
+const fitChat = () => document.documentElement.style.setProperty("--hdr", $("header").offsetHeight + "px");
+fitChat(); addEventListener("resize", fitChat);
+setChat((() => { try { return localStorage.getItem(CHAT_OPEN) !== "0"; } catch { return true; } })());
+$("#chatBtn").onclick = () => setChat(!document.body.classList.contains("chat-open"));
+$("#chatClose").onclick = () => setChat(false);
+/** The changes a chat answer proposed, with Accept and Dismiss under the answer, so the PM can approve without leaving the chat. */
+function chatProposals(list) {
+  const rows = list.map((s) => {
+    const row = el("div", { className: "sg" });
+    const done = (text) => row.replaceChildren(el("div", { className: "why", textContent: text }));
+    row.append(el("div", { textContent: sgText(s) }), el("div", { className: "why", textContent: s.reason }),
+      el("div", { className: "acts" },
+        el("button", { className: "btn primary", type: "button", textContent: "Accept", onclick: async () => { if (await acceptOne(s.id)) { done("Accepted: " + sgText(s)); drawSuggestions(); } } }),
+        el("button", { className: "btn", type: "button", textContent: "Dismiss", onclick: async () => { if (await dismissOne(s.id)) { done("Dismissed: " + sgText(s)); drawSuggestions(); } } })));
+    return row;
+  });
+  const box = el("div", { className: "sgs" }, rows);
+  if (list.length > 1) box.append(el("button", { className: "btn primary", type: "button", textContent: "Accept all pending", onclick: async () => { if (await acceptEverything()) { box.replaceChildren(el("div", { className: "why", textContent: "Accepted." })); drawSuggestions(); } } }));
+  return box;
+}
+$("#chatForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const input = $("#chatText"), message = input.value.trim();
+  if (!message) return;
+  input.value = ""; input.disabled = true;
+  addMsg("user", message);
+  try {
+    if (/^accept all( suggestions| changes| pending)?[.!]?$/i.test(message)) {
+      // The PM's own command: it runs here, after the same confirmation as the button, and never goes to Claude.
+      const r = await acceptEverything();
+      addMsg("assistant", r ? `Accepted ${r.accepted}` + (r.skipped ? `, ${r.skipped} no longer applied.` : ".") : "Nothing was accepted.");
+      drawSuggestions();
+    } else {
+      const wait = addMsg("assistant", "Thinking…");
+      try {
+        const r = await api("/chat", "POST", { message, history: history.slice() });
+        history.push({ role: "user", content: message }, { role: "assistant", content: r.reply }); saveHistory();
+        wait.replaceChildren(r.reply, ...(r.suggestions.length ? [chatProposals(r.suggestions)] : []));
+        wait.scrollIntoView();
+        drawSuggestions();
+      } catch (err) { wait.textContent = "Error: " + err.message; }
+    }
+  } finally { input.disabled = false; input.focus(); }
+};
+document.querySelectorAll("nav button").forEach((b) => b.onclick = () => { state.tab = b.dataset.tab; render(); });
+$("#projectFilter").onchange = (e) => { state.project = e.target.value; render(); };
+$("#newItem").onclick = () => openItem(null);
+load().catch((e) => toast(e.message));
+</script>
+</body>
+</html>

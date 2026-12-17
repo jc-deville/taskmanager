@@ -1,0 +1,17 @@
+# Template for the systemd user service (WSL). `bun scripts/setup.ts` renders it to deploy/taskmanager.service
+# with the folder this project lives in, then install that file with:
+#   mkdir -p ~/.config/systemd/user
+#   cp deploy/taskmanager.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now taskmanager
+#   loginctl enable-linger "$USER"      # keeps it running after you close the terminal
+[Unit]
+Description=Task Manager (local dashboard and background scans)
+
+[Service]
+ExecStart=/bin/bash "@DIR@/scripts/start.sh"
+Environment=PORT=4321
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

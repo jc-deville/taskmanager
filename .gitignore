@@ -1,0 +1,34 @@
+# Throughline: the database, the graph's layout and the shared server setting are local, and the snapshot beside them is tracked.
+/.throughline/*.db*
+/.throughline/layout.json
+/.throughline/remote.json
+
+# Written by first-run setup (bun scripts/setup.ts): they hold one person's projects, role and install path
+/notes/config.json
+/notes/profile.json
+/deploy/taskmanager.service
+
+# Item files hold email-derived content; keep them out of git
+/notes/items/
+/notes/seen-emails.json
+/notes/status-applied.json
+
+# Calendar cache holds meeting titles; keep it out of git
+/notes/calendar.json
+
+# AI suggestions hold item titles and reasons
+/notes/suggestions.json
+
+# Scan diagnostics (contain message summaries)
+/logs/
+
+# Local runtime state and secrets
+nohup.out
+/notes/scan-state.json
+node_modules/
+.env
+.env.*
+
+# The graph lives on the Throughline server; its snapshot holds a username and workplace wording, so it is not committed
+/.throughline/graph.json
+/.throughline/graph/
