@@ -55,3 +55,28 @@ test("an Inbox item can be added to an existing item over HTTP", async () => {
   const bad = await fetch(`${base}/api/items/${target.id}/merge`, { method: "POST", body: JSON.stringify({ into: target.id, as: "note" }) });
   expect(bad.status).toBe(400);
 });
+
+test("a read right after a write sees the write, even though reads are kept for a few seconds", async () => {
+  const get = async () => (await (await fetch(`${base}/api/items`)).json()) as { id: string; status: string }[];
+  const made = await (await fetch(`${base}/api/items`, { method: "POST", body: JSON.stringify({ title: "Cache check", project: "P" }) })).json();
+  expect((await get()).find((i) => i.id === made.id)!.status).toBe("To do");
+  await fetch(`${base}/api/items/${made.id}`, { method: "PUT", body: JSON.stringify({ status: "Done" }) });
+  expect((await get()).find((i) => i.id === made.id)!.status).toBe("Done");
+  await fetch(`${base}/api/items/${made.id}`, { method: "DELETE" });
+  expect((await get()).some((i) => i.id === made.id)).toBe(false);
+});
+
+test("the Outlook endpoint runs the lookup only for a valid message id sent by POST", async () => {
+  const seen: string[] = [];
+  const s = createServer(mkdtempSync(join(tmpdir(), "tm-ol-")), 0, undefined, undefined, undefined, async (id) => (seen.push(id), true));
+  const u = `http://127.0.0.1:${s.port}/api/outlook/open`;
+  try {
+    const ok = await fetch(u, { method: "POST", body: JSON.stringify({ id: "<a@example.com>" }) });
+    expect(ok.status).toBe(200);
+    expect((await fetch(u, { method: "POST", body: JSON.stringify({ id: "<a b@example.com>" }) })).status).toBe(400);
+    expect((await fetch(u)).status).not.toBe(200);
+    expect(seen).toEqual(["<a@example.com>"]);
+  } finally {
+    s.stop(true);
+  }
+});

@@ -32,3 +32,12 @@ node_modules/
 # The graph lives on the Throughline server; its snapshot holds a username and workplace wording, so it is not committed
 /.throughline/graph.json
 /.throughline/graph/
+
+# Project brain: project pages, contacts, call/meeting log and diagrams hold customer and contact details
+/notes/projects/
+/notes/contacts/
+/notes/log/
+
+# Notes sync keeps a copy of each processed meeting note, and which ones it has read
+/notes/notes-sync.json
+/notes/notes-sync/

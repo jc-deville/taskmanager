@@ -4,22 +4,39 @@ import { randomBytes } from "node:crypto";
 import { addSubtask, createItem, deleteItem, getItem, listItems, loadConfig, markSeen, saveItem, validId, INBOX, type Item } from "./store";
 import { loadCalendar } from "./calendar";
 import { loadProfile } from "./setup";
+import { BRAIN_KINDS, brainContext, brainUsable, applyBrain, brainLabel } from "./brainai";
 
 /** One change the AI proposes. It does nothing until the PM accepts it. */
 export type Suggestion = {
   id: string;
-  kind: "project" | "due" | "status" | "assignee" | "subtask" | "create" | "merge";
+  kind: "project" | "due" | "status" | "assignee" | "subtask" | "create" | "merge" | "log" | "fact" | "contact" | "pstatus";
   /** The item it changes; empty for "create". */
   itemId: string;
   /** The new project, due date, status, assignee or subtask text; for "create" the new item's title. */
   value: string;
   reason: string;
-  source: "review" | "chat";
+  source: "review" | "chat" | "scan" | "notes" | "brain";
   createdAt: string;
   /** "create" only: the project, due date and notes of the new item. */
   project?: string;
   due?: string;
   body?: string;
+  /** "log" only: note, call, meeting, decision, email or teams; the date (YYYY-MM-DD); the people involved (names or emails); a link; and the id of the message it came from. */
+  logKind?: string;
+  date?: string;
+  contacts?: string[];
+  link?: string;
+  ref?: string;
+  /** Notes sync only: the note file the suggestion came from. */
+  file?: string;
+  /** "fact" only: the fact's label (the value is in `value`). */
+  key?: string;
+  /** "contact" only: where they work, their role, how to reach them, and whether the role is a guess from context. */
+  org?: string;
+  role?: string;
+  email?: string;
+  phone?: string;
+  estimated?: boolean;
 };
 export type AiRun = (prompt: string, tools: string[]) => Promise<{ ok: boolean; output: string }>;
 export type ChatTurn = { role: "user" | "assistant"; content: string };
@@ -28,7 +45,7 @@ const OUTLOOK = "mcp__claude_ai_Microsoft_365__";
 /** Read-only: nothing here can send, reply to, delete or change a message or an event. */
 export const READ_ONLY_TOOLS = [`${OUTLOOK}outlook_email_search`, `${OUTLOOK}chat_message_search`, `${OUTLOOK}outlook_calendar_search`, `${OUTLOOK}read_resource`, "ToolSearch"];
 const TIMEOUT_MS = 4 * 60 * 1000; // stays under the server's 255 s request limit
-const KINDS = new Set(["project", "due", "status", "assignee", "subtask", "create", "merge"]);
+const KINDS = new Set(["project", "due", "status", "assignee", "subtask", "create", "merge", ...BRAIN_KINDS]);
 const oneLine = (s: unknown) => String(s ?? "").replace(/[\r\n]+/g, " ").trim();
 const path = (dir: string) => join(dir, "suggestions.json");
 
@@ -66,7 +83,7 @@ export function dataBlock(dir: string, withNotes: boolean, status = ""): string 
   const items = listItems(dir);
   const counts = cfg.statuses.map((s) => `${s}: ${items.filter((i) => i.status === s).length}`).join(", ");
   const title = (id: string) => items.find((i) => i.id === id)?.title ?? id;
-  const pending = loadSuggestions(dir).map((s) => `${s.id} | ${s.kind} | ${s.kind === "create" ? "new item" : oneLine(title(s.itemId))} | ${s.kind === "merge" ? `into ${oneLine(title(s.value))}` : s.value} | ${s.reason}`);
+  const pending = loadSuggestions(dir).map((s) => `${s.id} | ${s.kind} | ${s.kind === "create" ? "new item" : BRAIN_KINDS.has(s.kind) ? brainLabel(s) : oneLine(title(s.itemId))} | ${s.kind === "merge" ? `into ${oneLine(title(s.value))}` : s.value} | ${s.reason}`);
   const rows = items.map((i) => snapshot(i) + (withNotes ? `\n    notes: ${oneLine(i.body).slice(0, 400)}` : ""));
   const now = Date.now();
   const events = loadCalendar(dir)
@@ -81,6 +98,7 @@ export function dataBlock(dir: string, withNotes: boolean, status = ""): string 
     `Pending AI suggestions, not yet accepted (id | kind | item | proposed | reason):\n${pending.length ? pending.join("\n") : "none"}`,
     `Items (id | project | status | due | assignee | title):\n${rows.length ? rows.join("\n") : "none"}`,
     `Calendar (start | subject):\n${events.length ? events.join("\n") : "none"}`,
+    brainContext(dir, withNotes),
   ].join("\n\n");
 }
 
@@ -89,8 +107,8 @@ function prompt(project: string, dir: string, file: string, withNotes: boolean, 
 }
 
 /** The JSON array between <suggestions> tags, with anything that is not a well-formed suggestion left out. */
-export function parseSuggestions(output: string): Omit<Suggestion, "id" | "source" | "createdAt">[] {
-  const m = output.match(/<suggestions>([\s\S]*?)<\/suggestions>/);
+export function parseSuggestions(output: string, tag = "suggestions"): Omit<Suggestion, "id" | "source" | "createdAt">[] {
+  const m = output.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`));
   if (!m) return [];
   let list: unknown;
   try {
@@ -100,19 +118,37 @@ export function parseSuggestions(output: string): Omit<Suggestion, "id" | "sourc
   }
   if (!Array.isArray(list)) return [];
   return list
-    .filter((s) => s && KINDS.has(s.kind) && typeof s.value === "string" && s.value.trim() && (s.kind === "create" || typeof s.itemId === "string"))
+    .filter((s) => s && KINDS.has(s.kind) && typeof s.value === "string" && s.value.trim() && (s.kind === "create" || BRAIN_KINDS.has(s.kind) || typeof s.itemId === "string"))
     .map((s) => ({
       kind: s.kind,
-      itemId: s.kind === "create" ? "" : String(s.itemId),
+      itemId: s.kind === "create" || BRAIN_KINDS.has(s.kind) ? "" : String(s.itemId),
       value: oneLine(s.value),
       reason: oneLine(s.reason),
+      ...(BRAIN_KINDS.has(s.kind) ? brainFields(s) : {}),
+      ...(s.file ? { file: oneLine(s.file) } : {}),
       ...(s.kind === "create" ? { project: s.project ? oneLine(s.project) : undefined, due: s.due ? oneLine(s.due) : undefined, body: s.body ? String(s.body) : undefined } : {}),
     }));
+}
+
+const str = (v: unknown) => (v ? oneLine(v) : undefined);
+/** The extra fields a log, fact or contact suggestion carries, cleaned. */
+function brainFields(s: any): Partial<Suggestion> {
+  return {
+    project: str(s.project), body: s.body ? String(s.body).slice(0, 4000) : undefined, logKind: str(s.logKind), date: str(s.date), link: str(s.link), ref: str(s.ref), key: str(s.key),
+    org: str(s.org), role: str(s.role), email: str(s.email), phone: str(s.phone), estimated: s.estimated === true ? true : undefined,
+    contacts: Array.isArray(s.contacts) ? s.contacts.map(oneLine).filter(Boolean).slice(0, 12) : undefined,
+  };
+}
+
+/** Add suggestions found outside the AI review and chat, such as by a scan. They wait for the PM like the rest. */
+export function addSuggestions(dir: string, found: Omit<Suggestion, "id" | "source" | "createdAt">[], source: Suggestion["source"]): Suggestion[] {
+  return store(dir, found, source, loadSuggestions(dir));
 }
 
 /** Keep a suggestion only if it would change something and could be applied now. */
 function usable(dir: string, s: Omit<Suggestion, "id" | "source" | "createdAt">): boolean {
   const cfg = loadConfig(dir);
+  if (BRAIN_KINDS.has(s.kind)) return brainUsable(dir, s as Suggestion, loadSuggestions(dir));
   if (s.kind === "create") return !s.project || cfg.projects.includes(s.project);
   if (!validId(s.itemId)) return false;
   const it = getItem(dir, s.itemId);
@@ -142,6 +178,17 @@ export async function reviewBoard(dir: string, project: string, run: AiRun, stat
   return store(dir, parseSuggestions(r.output), "review", loadSuggestions(dir).filter((s) => s.source !== "review"));
 }
 
+/**
+ * Refresh the project brain from the board and from what the brain already holds: contacts, log entries, facts and project status.
+ * It proposes only brain additions. A new refresh replaces the earlier refresh suggestions; everything else stays.
+ */
+export async function reviewBrain(dir: string, project: string, run: AiRun, status = ""): Promise<Suggestion[]> {
+  const r = await run(prompt(project, dir, "brain.md", true, status), []);
+  if (!r.ok) throw new Error(r.output.split("\n").pop() || "The refresh failed");
+  const found = parseSuggestions(r.output).filter((s) => BRAIN_KINDS.has(s.kind));
+  return store(dir, found, "brain", loadSuggestions(dir).filter((s) => s.source !== "brain"));
+}
+
 /** Answer one chat message. Changes the reply proposes become suggestions; nothing is applied. */
 export async function chat(dir: string, project: string, run: AiRun, message: string, history: ChatTurn[], status = ""): Promise<{ reply: string; suggestions: Suggestion[] }> {
   const turns = history
@@ -157,7 +204,7 @@ export async function chat(dir: string, project: string, run: AiRun, message: st
 }
 
 /** Apply one suggestion the PM accepted, write its reason into the item's notes, and remove it from the list. */
-export function acceptSuggestion(dir: string, id: string): Item {
+export function acceptSuggestion(dir: string, id: string): Item | null {
   const list = loadSuggestions(dir);
   const s = list.find((x) => x.id === id);
   if (!s) throw new Error("No such suggestion");
@@ -165,6 +212,12 @@ export function acceptSuggestion(dir: string, id: string): Item {
   const why = s.reason ? `: ${s.reason}` : "";
   const note = (text: string) => `**${text} (${when})${why}**`;
   let out: Item;
+  if (BRAIN_KINDS.has(s.kind)) {
+    if (!brainUsable(dir, s, list.filter((x) => x.id !== id))) throw new Error("Invalid: this suggestion no longer applies");
+    applyBrain(dir, s);
+    saveSuggestions(dir, list.filter((x) => x.id !== id));
+    return null;
+  }
   if (s.kind === "create") {
     out = createItem(dir, { title: s.value, project: s.project, due: s.due, status: INBOX, body: [s.body ?? "", "", note("Created from an AI suggestion")].join("\n").trim() + "\n" });
   } else {
@@ -206,7 +259,8 @@ export function dismissSuggestion(dir: string, id: string): void {
  */
 export function acceptAll(dir: string): { accepted: number; skipped: number } {
   const list = loadSuggestions(dir);
-  const ordered = [...list.filter((s) => s.kind !== "merge"), ...list.filter((s) => s.kind === "merge")];
+  // Contacts first, so a log entry can name them; merges last.
+  const ordered = [...list.filter((s) => s.kind === "contact"), ...list.filter((s) => s.kind !== "merge" && s.kind !== "contact"), ...list.filter((s) => s.kind === "merge")];
   let accepted = 0, skipped = 0;
   for (const s of ordered) {
     try {

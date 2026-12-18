@@ -58,6 +58,16 @@ Header choices, kept in the browser:
 
 ![The dashboard in dark mode](docs/dashboard-dark.png)
 
+## Project brain
+
+Tabs **Projects**, **Contacts** and **Log** hold a page per project (facts, people, a drag-and-connect diagram, notes), the people you deal with, and a log of calls, meetings and notes. They are plain files under `notes/projects`, `notes/contacts` and `notes/log` (git-ignored). Tasks link to a project by name and to contacts by id.
+
+The chat, AI review and scan can propose log entries, contacts (with an estimated role), project facts and project status. Nothing changes until you accept it.
+
+**Meeting notes as Markdown.** Keep notes as `.md` or `.txt` files in the `projects` folder next to this one (or the folders named in `projectFolders` in `notes/config.json`, relative to this folder). **Sync notes** (header, and on each auto-scan) reads up to 5 new or changed files, sending Claude only the text added since the last sync, and queues suggestions. Folder names and an optional `project: <name>` line at the top of a note help it pick the project. The note files are never changed. Instructions: `prompts/notes.md`.
+
+**Chat with it from Claude.** `src/mcp.ts` is an MCP server (stdio, no extra dependencies) that gives another Claude read access to the project pages, contacts, log and board (`list_projects`, `get_project`, `get_contact`, `list_contacts`, `recent_log`, `list_tasks`, `search`, `pending_suggestions`). Its `suggest_log_entry`, `suggest_fact`, `suggest_contact` and `suggest_task` tools only queue suggestions that you accept in the dashboard. Register it for Claude Code with `claude mcp add --scope user taskmanager -- bun <path to this folder>/src/mcp.ts` (add `-e NOTES_DIR=...` if your notes are elsewhere). It reads the files directly, so the dashboard need not be running.
+
 ## Calendar
 
 The **Today** strip above the Board shows your Outlook calendar for today. A meeting is highlighted, with its items listed under it, while any item linked to it is not in Done.

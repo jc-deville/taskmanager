@@ -3,6 +3,9 @@ import { join } from "node:path";
 import { ingestMessages, listItems, loadConfig, type EmailProposal } from "./store";
 import { loadCalendar } from "./calendar";
 import { loadProfile } from "./setup";
+import { addSuggestions, parseSuggestions } from "./ai";
+import { BRAIN_KINDS } from "./brainai";
+import { listContacts, listLog, listProjectPages } from "./brain";
 
 export type ScanState = {
   status: "idle" | "running" | "done" | "error";
@@ -33,7 +36,11 @@ export function triagePrompt(project: string, notesDir: string): string {
     .events.filter((e) => Date.parse(e.end) > now - 24 * 3600_000 && Date.parse(e.start) < now + 7 * 24 * 3600_000)
     .slice(0, 60)
     .map((e) => `${e.id} | ${e.start} | ${e.subject}`);
-  return `${base}\nProjects: ${projects}\nStatuses: ${statuses}\n\nOpen items:\n${items.length ? items.join("\n") : "none yet"}\n\nCalendar events (id | start | subject):\n${events.length ? events.join("\n") : "none"}\n`;
+  const pages = listProjectPages(notesDir).map((p) => `${p.name} | ${p.status} | ${p.facts.slice(0, 5).map((f) => `${f.k}: ${f.v}`).join("; ")}`);
+  const people = listContacts(notesDir).map((c) => `${c.name} | ${c.org || "-"} | ${c.role || "-"} | ${c.email || "-"}`);
+  const recent = listLog(notesDir).slice(0, 15).map((e) => `${e.date} | ${e.project || "-"} | ${e.title}`);
+  const brain = `\n\nRecent log (date | project | title), already recorded, so build on it and do not repeat it:\n${recent.length ? recent.join("\n") : "none"}\n\nProject pages (name | status | key facts):\n${pages.length ? pages.join("\n") : "none"}\n\nKnown contacts (name | organisation | role | email):\n${people.length ? people.join("\n") : "none"}\n`;
+  return `${base}\nProjects: ${projects}\nStatuses: ${statuses}\n\nOpen items:\n${items.length ? items.join("\n") : "none yet"}\n\nCalendar events (id | start | subject):\n${events.length ? events.join("\n") : "none"}\n${brain}`;
 }
 
 function parseProposals(output: string): EmailProposal[] {
@@ -78,6 +85,12 @@ ${err}
     }
     if (code !== 0 || /SCAN FAILED/i.test(output.split("\n").pop() ?? "")) return { ok: false, output };
     ingestMessages(notesDir, parseProposals(output));
+    try {
+      // Log entries, contacts and facts the scan noticed wait with the other suggestions until the PM accepts them.
+      addSuggestions(notesDir, parseSuggestions(output, "brain").filter((s) => BRAIN_KINDS.has(s.kind)), "scan");
+    } catch {
+      /* the action items are already in; a malformed brain block must not fail the scan */
+    }
     return { ok: true, output };
   };
 }

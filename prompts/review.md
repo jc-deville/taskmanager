@@ -10,4 +10,11 @@ Look for:
 
 The "Pending AI suggestions" in the data are already waiting for me: do not repeat them. Be selective: only suggest what you are confident about, and give every suggestion a one-sentence "reason" naming the evidence. Do not repeat a value an item already has.
 
-Output: the suggestions as a JSON array between <suggestions> and </suggestions> tags, each {"kind": "merge"|"project"|"due"|"status"|"assignee"|"subtask", "itemId": <id from the list>, "value": <the new value, or for merge the id of the item to merge into>, "reason": <one sentence>}. Use [] if there are none. Then one last line saying how many items you reviewed and how many suggestions you made.
+Also use the Project pages, Contacts and Recent log in the data to help me keep the project brain filled in. Be selective:
+- A person named in item notes, assignees or subtasks who is not in Contacts: suggest {"kind": "contact", "value": <name>, "role": <best estimate from how they appear>, "org", "project": <exact project name>, "estimated": true, "reason"}. For a known contact with a blank role or organisation, suggest the same to fill it.
+- Item notes that record a call, meeting, decision or a dated update that is not in the Recent log: suggest {"kind": "log", "value": <title>, "project", "logKind", "date", "body": <summary>, "contacts": [<names>], "reason"}.
+- A project fact stated in item notes that differs from, or is missing in, the project page: suggest {"kind": "fact", "project", "key", "value", "reason"}. Do not touch a fact I have not marked "(?)" unless the notes clearly contradict it.
+- Project pages with "(?)" facts you can now confirm from the data: suggest the fact with the confirmed value.
+These suggestions have no "itemId".
+
+Output: the suggestions as a JSON array between <suggestions> and </suggestions> tags, each {"kind": "merge"|"project"|"due"|"status"|"assignee"|"subtask"|"log"|"fact"|"contact", "itemId": <id from the list>, "value": <the new value, or for merge the id of the item to merge into>, "reason": <one sentence>}. Use [] if there are none. Then one last line saying how many items you reviewed and how many suggestions you made.

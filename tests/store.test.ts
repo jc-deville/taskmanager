@@ -191,3 +191,10 @@ test("only an Inbox item can be added to another item", () => {
   expect(() => store.mergeItem(dir, a.id, b.id, "note")).toThrow(/Invalid/);
   expect(store.getItem(dir, a.id)).not.toBeNull();
 });
+
+test("an email's message id is kept on its source link, and a Teams message's is not", () => {
+  const [mail] = store.ingestEmails(dir, [{ ...proposal("m1"), internetMessageId: "<a@example.com>" }]);
+  expect(mail.links[0].msgId).toBe("<a@example.com>");
+  const [chat] = store.ingestEmails(dir, [{ ...proposal("t1"), source: "teams", internetMessageId: "<b@example.com>" }]);
+  expect(chat.links[0].msgId).toBeUndefined();
+});

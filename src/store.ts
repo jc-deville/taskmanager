@@ -1,13 +1,17 @@
+import { readFile, readdir } from "node:fs/promises";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync, existsSync, rmSync, statSync } from "node:fs";
 import { join, resolve, sep, relative, extname } from "node:path";
 import { randomBytes } from "node:crypto";
 import { DEFAULT_AUTOSCAN, type AutoScan } from "./schedule";
 import { calendarLink, findEvent } from "./calendar";
+import { validMessageId } from "./outlook";
 
 export type Link = {
   kind: "email" | "teams" | "file" | "url" | "calendar";
   ref: string;
   label: string;
+  /** Email links only: the internet message id, which classic Outlook uses to find the message. */
+  msgId?: string;
   /** Calendar links only: the event's id and start time. */
   eventId?: string;
   start?: string;
@@ -20,6 +24,8 @@ export type Item = {
   due: string;
   /** Who the item is with (the PM or someone else); empty when nobody is named. */
   assignee?: string;
+  /** Ids of contacts (see brain.ts) this item involves. */
+  contacts?: string[];
   emailId: string;
   links: Link[];
   body: string;
@@ -32,6 +38,8 @@ export type Config = {
   autoScan?: AutoScan;
   /** When false, a scan only adds notes to related items and never moves them between statuses. On unless set to false. */
   autoStatus?: boolean;
+  /** Folders of Markdown meeting and call notes to read, relative to this project. Defaults to the "projects" folder beside it. */
+  projectFolders?: string[];
 };
 /** A subtask is a checkbox line; the indented lines directly under it are its own notes. */
 export type Subtask = { index: number; text: string; done: boolean; notes: string };
@@ -54,6 +62,8 @@ export type EmailProposal = {
   project?: string;
   due?: string;
   webLink?: string;
+  /** The email's internet message id (not for Teams). */
+  internetMessageId?: string;
 };
 
 export const INBOX = "Inbox";
@@ -91,6 +101,7 @@ export function loadConfig(dir: string): Config {
     projects: c.projects ?? DEFAULT_CONFIG.projects,
     autoScan: { ...DEFAULT_AUTOSCAN, ...(c.autoScan ?? {}) },
     autoStatus: c.autoStatus !== false,
+    ...(Array.isArray(c.projectFolders) ? { projectFolders: c.projectFolders.map(String) } : {}),
   };
 }
 
@@ -109,6 +120,7 @@ export function serializeItem(item: Item): string {
     `status: ${oneLine(item.status)}`,
     `due: ${oneLine(item.due)}`,
     ...(item.assignee ? [`assignee: ${oneLine(item.assignee)}`] : []),
+    ...(item.contacts?.length ? [`contacts: ${item.contacts.join(",")}`] : []),
     `emailId: ${oneLine(item.emailId)}`,
     ...item.links.map((l) => `link: ${JSON.stringify(l)}`),
     ...(item.suggestedEvent ? [`suggest: ${JSON.stringify(item.suggestedEvent)}`] : []),
@@ -129,6 +141,7 @@ export function parseItem(text: string): Item {
     const value = i < 0 ? "" : line.slice(i + 2);
     if (key === "link") item.links.push(JSON.parse(value));
     else if (key === "suggest") item.suggestedEvent = JSON.parse(value);
+    else if (key === "contacts") item.contacts = value.split(",").map((c) => c.trim()).filter(Boolean);
     else if (["id", "title", "project", "status", "due", "emailId", "assignee"].includes(key)) (item as any)[key] = value;
   }
   return item;
@@ -167,8 +180,7 @@ const itemPath = (dir: string, id: string) => {
   return join(itemsDir(dir), `${id}.md`);
 };
 
-function normalise(dir: string, item: Item): Item {
-  const cfg = loadConfig(dir);
+function normalise(dir: string, item: Item, cfg: Config = loadConfig(dir)): Item {
   return {
     ...item,
     project: oneLine(item.project) || cfg.projects[0] || "Unassigned",
@@ -177,9 +189,18 @@ function normalise(dir: string, item: Item): Item {
 }
 
 export function listItems(dir: string): Item[] {
+  const cfg = loadConfig(dir); // once, not once per item: each read is slow on a synced folder
   return readdirSync(itemsDir(dir))
     .filter((f) => f.endsWith(".md"))
-    .map((f) => normalise(dir, parseItem(readFileSync(join(itemsDir(dir), f), "utf8"))));
+    .map((f) => normalise(dir, parseItem(readFileSync(join(itemsDir(dir), f), "utf8")), cfg));
+}
+
+/** The same list as listItems, with the files read at once: on a synced drive each read waits, and the waits overlap. */
+export async function listItemsAsync(dir: string): Promise<Item[]> {
+  const cfg = loadConfig(dir);
+  const root = itemsDir(dir);
+  const files = (await readdir(root)).filter((f) => f.endsWith(".md"));
+  return Promise.all(files.map(async (f) => normalise(dir, parseItem(await readFile(join(root, f), "utf8")), cfg)));
 }
 
 export function getItem(dir: string, id: string): Item | null {
@@ -401,6 +422,7 @@ export function ingestMessages(dir: string, proposals: EmailProposal[]): { creat
       continue;
     }
     const link: Link = { kind: teams ? "teams" : "email", ref: p.webLink || key, label: oneLine(p.subject) };
+    if (!teams && validMessageId(p.internetMessageId)) link.msgId = p.internetMessageId;
     const related = p.relatedItemId && validId(p.relatedItemId) ? getItem(dir, p.relatedItemId) : null;
     if (related) {
       const when = new Date().toISOString().slice(0, 10);

@@ -91,6 +91,19 @@
   #chat .sg .acts { display:flex; gap:6px; margin-top:4px; }
   #chat form { display:flex; gap:6px; padding:8px; border-top:1px solid var(--line); }
   #chat input { flex:1; }
+  .pgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:12px; margin-top:12px; }
+  .pcard { cursor:pointer; }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; }
+  .brain { max-width:980px; }
+  .bsec { margin-top:16px; } .bsec h3 { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--mute); margin:0 0 6px; }
+  .brain .row, .logform .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:4px 0; }
+  .fields { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:8px; margin-top:8px; }
+  .field { display:flex; flex-direction:column; gap:2px; font-size:12px; color:var(--mute); } .field input { color:var(--ink); }
+  .clist { list-style:none; padding:0; margin:0; } .clist li { padding:6px 8px; border-radius:6px; cursor:pointer; } .clist li.on { background:var(--accent-bg); color:var(--accent); }
+  .entry { background:var(--card); border:1px solid var(--line); border-radius:6px; padding:6px 10px; margin-bottom:6px; } .entry summary { cursor:pointer; }
+  svg.dia { width:100%; height:auto; background:var(--md-bg); border:1px solid var(--line); border-radius:8px; touch-action:none; user-select:none; }
+  svg.dia .node rect { fill:var(--card); stroke-width:2; cursor:grab; } svg.dia .node.sel rect { stroke-width:4; } svg.dia text { fill:var(--ink); font-size:13px; pointer-events:none; }
+  svg.dia .edge { color:var(--mute); cursor:pointer; } svg.dia .edge line { stroke:var(--mute); stroke-width:2; } svg.dia .edge text { pointer-events:auto; font-size:11px; fill:var(--mute); } svg.dia .hint { fill:var(--mute); }
 </style>
 </head>
 <body>
@@ -98,6 +111,9 @@
   <h1>Task Manager</h1>
   <nav>
     <button data-tab="board" class="on">Board</button>
+    <button data-tab="projects">Projects</button>
+    <button data-tab="contacts">Contacts</button>
+    <button data-tab="log">Log</button>
     <button data-tab="inbox">Inbox <span id="inboxCount"></span></button>
     <button data-tab="files">Files</button>
   </nav>
@@ -105,7 +121,8 @@
   <span id="scanMsg"></span>
   <button class="btn" id="autoScan" title="Scan automatically on weekdays while the server runs"></button>
   <button class="btn" id="scanNow" title="Scan recent email for action items">Scan now</button>
-  <button class="btn" id="reviewBoard" title="Ask Claude to review the board and suggest changes you can accept">AI review</button>
+  <button class="btn" id="reviewBoard" title="Ask Claude to review the board, projects, contacts and log and suggest changes you can accept">AI review</button>
+  <button class="btn" id="syncNotes" title="Read new or changed meeting notes in your project folders and suggest log entries, contacts, facts and board changes">Sync notes</button>
   <button class="btn" id="chatBtn" title="Show or hide the chat on the right">Chat</button>
   <button class="btn" id="themeBtn" title="Switch light / dark"></button>
   <label title="How many lines of each item's notes to show on board cards">Notes on cards <select id="previewLines"></select></label>
@@ -122,6 +139,7 @@
 <dialog id="dlg"><div class="dlg" id="dlgBody"></div></dialog>
 
 <script type="module">
+import { renderBrain } from "/brain.js";
 import { PREVIEW_CHOICES, SUBTASK_CHOICES, projectChoices, notePreview, loadPreviewLines, savePreviewLines, subtaskPreview, cardSubtasks, loadSubtaskLines, saveSubtaskLines, currentTheme, toggleTheme } from "/board.js";
 const $ = (s, el = document) => el.querySelector(s);
 const api = async (path, method = "GET", body) => {
@@ -153,14 +171,17 @@ const renderMd = async (text) => safeHtml((await api("/markdown", "POST", { text
 let state = { previewLines: loadPreviewLines(localStorage), subtaskLines: loadSubtaskLines(localStorage), tab: "board", items: [], config: { statuses: [], projects: [] }, project: "", file: null, calendar: null };
 
 async function load() {
-  [state.items, state.config] = await Promise.all([api("/items"), api("/config")]);
+  // One round trip for everything the board needs, instead of one request after another.
+  let cal = null;
+  [state.items, state.config, cal] = await Promise.all([api("/items"), api("/config"), api("/calendar").catch(() => null)]);
   const sel = $("#projectFilter");
   sel.replaceChildren(el("option", { value: "", textContent: "All projects" }), ...state.config.projects.map((p) => el("option", { value: p, textContent: p, selected: p === state.project })));
   $("#inboxCount").textContent = state.items.filter((i) => i.status === "Inbox").length || "";
-  try { state.calendar = await api("/calendar"); } catch { /* the board still works without the calendar */ }
+  if (cal) state.calendar = cal; // the board still works without the calendar
   render();
   syncIfStale();
   drawSuggestions();
+  drawNotesBtn();
 }
 
 /* ---- today's calendar ---- */
@@ -250,6 +271,8 @@ function render() {
   } else if (state.tab === "inbox") {
     const items = visible().filter((i) => i.status === "Inbox");
     main.replaceChildren(el("div", { className: "list" }, items.length ? items.map((i) => card(i, true)) : el("div", { className: "empty", textContent: "Inbox is empty. Items proposed from email appear here for you to accept or reject." })));
+  } else if (["projects", "contacts", "log"].includes(state.tab)) {
+    renderBrain(state.tab, { el, api, toast, state, openItem, reload: load }).catch((e) => toast(e.message));
   } else {
     renderFiles();
   }
@@ -299,7 +322,8 @@ async function openItem(id) {
   const linksBox = el("div");
   const drawLinks = () => linksBox.replaceChildren(...links.map((l, i) => el("div", { className: "row" },
     el("span", { className: "tag", textContent: l.kind }),
-    l.kind === "url" || /^https?:/.test(l.ref) ? el("a", { href: l.ref, target: "_blank", rel: "noopener", textContent: l.label || l.ref }) : el("span", { textContent: l.label || l.ref, title: l.ref }),
+    l.kind === "url" || /^https?:/.test(l.ref) ? el("a", { href: l.app || l.ref, target: "_blank", rel: "noopener", textContent: l.label || l.ref, title: l.app || l.msgId ? "Opens in the app" : "",
+      onclick: l.kind === "email" && l.msgId ? async (e) => { e.preventDefault(); try { await api("/outlook/open", "POST", { id: l.msgId }); } catch { toast("Outlook could not open it; opening the web link"); window.open(l.ref, "_blank", "noopener"); } } : undefined }) : el("span", { textContent: l.label || l.ref, title: l.ref }),
     l.kind === "file" ? el("button", { className: "btn", textContent: "Copy path", onclick: () => { navigator.clipboard.writeText(l.ref); toast("Path copied"); } }) : "",
     l.kind === "calendar" && l.start ? el("span", { className: "meta", textContent: eventStamp(l.start) }) : "",
     el("button", { className: "btn", textContent: "Remove", onclick: l.kind === "calendar" && l.eventId ? () => unlinkEvent(l.eventId) : () => { links.splice(i, 1); drawLinks(); } }))));
@@ -321,8 +345,11 @@ async function openItem(id) {
   const lref = el("input", { placeholder: "Path or URL (e.g. C:\\...\\OneDrive...\\plan.xlsx)", className: "wide" });
   const llabel = el("input", { placeholder: "Label (optional)" });
 
+  const allContacts = await api("/contacts");
+  const people = el("select", { multiple: true, size: Math.min(4, Math.max(2, allContacts.length)), title: "Hold Ctrl to pick several" }, allContacts.map((c) => el("option", { value: c.id, textContent: c.name, selected: (item.contacts || []).includes(c.id) })));
+
   async function save(keepOpen) {
-    const data = { title: title.value.trim() || "Untitled", project: project.value, status: status.value, due: due.value, body: notes.value, links };
+    const data = { title: title.value.trim() || "Untitled", project: project.value, status: status.value, due: due.value, body: notes.value, links: links.map(({ app, ...l }) => l), contacts: [...people.selectedOptions].map((o) => o.value) };
     if (id) await api("/items/" + id, "PUT", data); else { const c = await api("/items", "POST", data); id = c.id; item.id = c.id; }
     if (!keepOpen) { $("#dlg").close(); load(); }
   }
@@ -331,6 +358,7 @@ async function openItem(id) {
     title,
     el("div", { className: "row" },
       el("label", {}, "Project", project), el("label", {}, "Status", status), el("label", {}, "Due", due)),
+    allContacts.length ? el("div", { className: "row" }, el("label", {}, "Contacts", people)) : "",
     el("strong", { textContent: "Notes" }), notes, preview,
     el("strong", { textContent: "Subtasks" }), id ? subs : el("div", { className: "meta", textContent: "Save the item first, then add subtasks." }), id ? subInput : "",
     el("strong", { textContent: "Links to emails, files and calendar events" }), linksBox,
@@ -485,7 +513,8 @@ drawAuto();
 /* ---- AI suggestions and chat ---- */
 const KIND = { merge: "Merge into", project: "Project", due: "Due date", status: "Status", assignee: "Assignee", subtask: "New subtask", create: "New item" };
 const sgTitle = (id) => (state.items.find((i) => i.id === id) || {}).title || id;
-const sgText = (s) => s.kind === "create" ? `New item: ${s.value}` : s.kind === "merge" ? `${sgTitle(s.itemId)}: merge into “${sgTitle(s.value)}”` : `${sgTitle(s.itemId)}: ${KIND[s.kind]} → ${s.value}`;
+const sgWhy = (s) => [s.reason, s.kind === "log" || s.kind === "contact" ? (s.body || "").slice(0, 200) : "", s.kind === "contact" && s.estimated ? "Role is an estimate." : ""].filter(Boolean).join(" · ");
+const sgText = (s) => s.kind === "pstatus" ? `${s.project}: project status → ${s.value}` : s.kind === "log" ? `Log ${s.logKind || "note"}${s.project ? " on " + s.project : ""}: ${s.value}` : s.kind === "fact" ? `${s.project}: ${s.key} → ${s.value}` : s.kind === "contact" ? `Contact: ${s.value}${s.role ? " (" + s.role + (s.estimated && !/est\.\)$/.test(s.role) ? ", est." : "") + ")" : ""}${s.org ? " · " + s.org : ""}` : s.kind === "create" ? `New item: ${s.value}` : s.kind === "merge" ? `${sgTitle(s.itemId)}: merge into “${sgTitle(s.value)}”` : `${sgTitle(s.itemId)}: ${KIND[s.kind]} → ${s.value}`;
 const acceptOne = async (id) => { try { await api(`/suggestions/${id}/accept`, "POST"); await load(); return true; } catch (e) { toast(e.message); return false; } };
 const dismissOne = async (id) => { try { await api(`/suggestions/${id}`, "DELETE"); return true; } catch (e) { toast(e.message); return false; } };
 /** Accept every pending suggestion after one confirmation; a merge removes an item, so the prompt says how many there are. */
@@ -511,10 +540,22 @@ async function drawSuggestions() {
     el("div", { className: "head" }, el("h2", { textContent: `AI suggestions (${list.length})` }), el("span", { className: "when meta", textContent: "Nothing changes until you accept." }),
       el("button", { className: "btn primary", textContent: "Accept all", title: "Apply every suggestion below", onclick: async () => { await acceptEverything(); drawSuggestions(); } })),
     ...list.map((s) => el("div", { className: "row" },
-      el("div", { className: "what" }, el("div", { textContent: sgText(s) }), el("div", { className: "why", textContent: s.reason })),
+      el("div", { className: "what" }, el("div", { textContent: sgText(s) }), el("div", { className: "why", textContent: sgWhy(s) })),
       el("button", { className: "btn primary", textContent: "Accept", onclick: async () => { await acceptOne(s.id); drawSuggestions(); } }),
       el("button", { className: "btn", textContent: "Dismiss", onclick: async () => { await dismissOne(s.id); drawSuggestions(); } }))));
 }
+async function drawNotesBtn() {
+  const b = $("#syncNotes");
+  try { const n = await api("/notes"); b.textContent = n.changed.length ? `Sync notes (${n.changed.length})` : "Sync notes"; b.title = n.folders ? (n.changed.length ? "New or changed:\n" + n.changed.join("\n") : "No new notes") : "No notes folder found. Set projectFolders in notes/config.json"; } catch { /* the board works without it */ }
+}
+$("#syncNotes").onclick = async () => {
+  const b = $("#syncNotes");
+  b.disabled = true; b.textContent = "Reading notes…";
+  try { const r = await api("/notes", "POST"); toast(r.files ? `Read ${r.files} note${r.files > 1 ? "s" : ""}: ${r.suggestions} suggestion${r.suggestions === 1 ? "" : "s"}` + (r.remaining ? `, ${r.remaining} more waiting. Press again.` : "") : "No new notes"); }
+  catch (e) { toast(e.message); }
+  b.disabled = false;
+  drawNotesBtn(); drawSuggestions();
+};
 $("#reviewBoard").onclick = async () => {
   const b = $("#reviewBoard");
   b.disabled = true; b.textContent = "Reviewing…";
@@ -541,7 +582,7 @@ function chatProposals(list) {
   const rows = list.map((s) => {
     const row = el("div", { className: "sg" });
     const done = (text) => row.replaceChildren(el("div", { className: "why", textContent: text }));
-    row.append(el("div", { textContent: sgText(s) }), el("div", { className: "why", textContent: s.reason }),
+    row.append(el("div", { textContent: sgText(s) }), el("div", { className: "why", textContent: sgWhy(s) }),
       el("div", { className: "acts" },
         el("button", { className: "btn primary", type: "button", textContent: "Accept", onclick: async () => { if (await acceptOne(s.id)) { done("Accepted: " + sgText(s)); drawSuggestions(); } } }),
         el("button", { className: "btn", type: "button", textContent: "Dismiss", onclick: async () => { if (await dismissOne(s.id)) { done("Dismissed: " + sgText(s)); drawSuggestions(); } } })));
